@@ -1,0 +1,358 @@
+/*
+ * prelab_contador_dual_con_sumador.asm
+ *
+ * Creado: 07/02/2026
+ * Autor : Alejandro Mejia
+ * Descripción: Dos contadores binarios de 4 bits independientes + SUMADOR
+ *              
+ *              
+ */
+
+/****************************************/
+// Encabezado (Definición de Registros, Variables y Constantes)
+.include "M328PDEF.inc"
+
+.def COUNTER1 = R20             ; Contador 1
+.def COUNTER2 = R21             ; Contador 2
+.def SUMA = R19                 ; Resultado de la suma
+
+.def estado_btn1_inc = R22      ; Estado botón incremento contador 1
+.def estado_btn1_dec = R23      ; Estado botón decremento contador 1
+.def estado_btn2_inc = R24      ; Estado botón incremento contador 2
+.def estado_btn2_dec = R25      ; Estado botón decremento contador 2
+
+.def CONTADOR = R17             ; Para delay antirebote
+.def TEMPORAL = R16             ; Registro temporal
+.def ESTADO_BOTON = R18         ; Estado auxiliar
+
+.dseg
+.org SRAM_START
+
+.cseg
+.org 0x0000
+
+/****************************************/
+// Configuración de la pila
+    LDI     R16, LOW(RAMEND)
+    OUT     SPL, R16
+    LDI     R16, HIGH(RAMEND)
+    OUT     SPH, R16
+
+/****************************************/
+// Configuracion MCU
+SETUP:
+    // ============ CONFIGURAR ENTRADAS (5 botones) ============
+    // Contador 1
+    CBI     DDRD, DDD2          ; PD2 - Incremento contador 1
+    SBI     PORTD, PORTD2       ; Pull-up habilitado
+    
+    CBI     DDRD, DDD3          ; PD3 - Decremento contador 1
+    SBI     PORTD, PORTD3       ; Pull-up habilitado
+
+    // Contador 2
+    CBI     DDRD, DDD5          ; PD5 - Incremento contador 2
+    SBI     PORTD, PORTD5       ; Pull-up habilitado
+    
+    CBI     DDRD, DDD6          ; PD6 - Decremento contador 2
+    SBI     PORTD, PORTD6       ; Pull-up habilitado
+
+    // Botón SUMA
+    CBI     DDRD, DDD7          ; PD7 - Botón calcular suma
+    SBI     PORTD, PORTD7       ; Pull-up habilitado
+
+    // ============ CONFIGURAR SALIDAS - Contador 1 (PB0-PB3) ============
+    SBI     DDRB, DDB0
+    CBI     PORTB, PORTB0
+
+    SBI     DDRB, DDB1
+    CBI     PORTB, PORTB1
+
+    SBI     DDRB, DDB2
+    CBI     PORTB, PORTB2
+
+    SBI     DDRB, DDB3
+    CBI     PORTB, PORTB3
+
+    // ============ CONFIGURAR SALIDAS - Contador 2 (PC0-PC3) ============
+    SBI     DDRC, DDC0
+    CBI     PORTC, PORTC0
+
+    SBI     DDRC, DDC1
+    CBI     PORTC, PORTC1
+
+    SBI     DDRC, DDC2
+    CBI     PORTC, PORTC2
+
+    SBI     DDRC, DDC3
+    CBI     PORTC, PORTC3
+
+    // ============ CONFIGURAR SALIDAS - SUMA (PD4, PB4, PB5, PC4) ============
+    SBI     DDRD, DDD4          ; PD4 - Bit 0 de suma
+    CBI     PORTD, PORTD4
+    
+    SBI     DDRB, DDB4          ; PB4 - Bit 1 de suma
+    CBI     PORTB, PORTB4
+    
+    SBI     DDRB, DDB5          ; PB5 - Bit 2 de suma
+    CBI     PORTB, PORTB5
+    
+    SBI     DDRC, DDC4          ; PC4 - Bit 3 de suma
+    CBI     PORTC, PORTC4
+
+    // ============ INICIALIZAR CONTADORES Y ESTADOS ============
+    LDI     COUNTER1, 0         ; Contador 1 empieza en 0
+    LDI     COUNTER2, 0         ; Contador 2 empieza en 0
+    LDI     SUMA, 0             ; Suma inicial
+    
+    LDI     estado_btn1_inc, 1  ; Botones no presionados
+    LDI     estado_btn1_dec, 1
+    LDI     estado_btn2_inc, 1
+    LDI     estado_btn2_dec, 1
+    
+    RCALL   UPDATE_DISPLAY1     ; Mostrar valor inicial
+    RCALL   UPDATE_DISPLAY2
+
+/****************************************/
+// Loop Infinito
+/****************************************/
+MAIN_LOOP:
+    // ============ VERIFICAR BOTONES CONTADOR 1 ============
+    SBIS    PIND, 2             ; PD2 - Incremento contador 1
+    RJMP    BTN1_INC_PRESS
+    LDI     estado_btn1_inc, 1  ; ← RESTAURAR ESTADO (ESTO FALTABA)
+    
+    SBIS    PIND, 3             ; PD3 - Decremento contador 1
+    RJMP    BTN1_DEC_PRESS
+    LDI     estado_btn1_dec, 1  ; ← RESTAURAR ESTADO (ESTO FALTABA)
+
+    // ============ VERIFICAR BOTONES CONTADOR 2 ============
+    SBIS    PIND, 5             ; PD5 - Incremento contador 2
+    RJMP    BTN2_INC_PRESS
+    LDI     estado_btn2_inc, 1  ; ← RESTAURAR ESTADO (ESTO FALTABA)
+    
+    SBIS    PIND, 6             ; PD6 - Decremento contador 2
+    RJMP    BTN2_DEC_PRESS
+    LDI     estado_btn2_dec, 1  ; ← RESTAURAR ESTADO (ESTO FALTABA)
+
+    // ============ VERIFICAR BOTÓN SUMA ============
+    SBIS    PIND, 7             ; PD7 - Calcular suma
+    RJMP    BTN_SUMA_PRESS
+    
+    RJMP    MAIN_LOOP
+
+/****************************************/
+// CONTADOR 1 - INCREMENTO
+/****************************************/
+BTN1_INC_PRESS:
+    LDI     CONTADOR, 50
+DELAY_C1_INC:
+    DEC     CONTADOR 
+    BRNE    DELAY_C1_INC
+    
+    SBIS    PIND, 2
+    RJMP    CONFIRM_C1_INC
+    RJMP    MAIN_LOOP
+
+CONFIRM_C1_INC:
+    CPI     estado_btn1_inc, 1
+    BREQ    CONTINUE_C1_INC
+    RJMP    MAIN_LOOP
+    
+CONTINUE_C1_INC:
+    LDI     estado_btn1_inc, 0
+    
+    INC     COUNTER1
+    CPI     COUNTER1, 16
+    BRNE    UPDATE_ALL_C1
+    LDI     COUNTER1, 0
+
+UPDATE_ALL_C1:
+    RCALL   UPDATE_DISPLAY1
+    RJMP    MAIN_LOOP
+
+/****************************************/
+// CONTADOR 1 - DECREMENTO
+/****************************************/
+BTN1_DEC_PRESS:
+    LDI     CONTADOR, 50
+DELAY_C1_DEC:
+    DEC     CONTADOR 
+    BRNE    DELAY_C1_DEC
+    
+    SBIS    PIND, 3
+    RJMP    CONFIRM_C1_DEC
+    RJMP    MAIN_LOOP
+
+CONFIRM_C1_DEC:
+    CPI     estado_btn1_dec, 1
+    BREQ    CONTINUE_C1_DEC
+    RJMP    MAIN_LOOP
+    
+CONTINUE_C1_DEC:
+    LDI     estado_btn1_dec, 0
+    
+    DEC     COUNTER1
+    CPI     COUNTER1, 255
+    BRNE    UPDATE_ALL_C1_DEC
+    LDI     COUNTER1, 15
+
+UPDATE_ALL_C1_DEC:
+    RCALL   UPDATE_DISPLAY1
+    RJMP    MAIN_LOOP
+
+/****************************************/
+// CONTADOR 2 - INCREMENTO
+/****************************************/
+BTN2_INC_PRESS:
+    LDI     CONTADOR, 50
+DELAY_C2_INC:
+    DEC     CONTADOR 
+    BRNE    DELAY_C2_INC
+    
+    SBIS    PIND, 5
+    RJMP    CONFIRM_C2_INC
+    RJMP    MAIN_LOOP
+
+CONFIRM_C2_INC:
+    CPI     estado_btn2_inc, 1
+    BREQ    CONTINUE_C2_INC
+    RJMP    MAIN_LOOP
+    
+CONTINUE_C2_INC:
+    LDI     estado_btn2_inc, 0
+    
+    INC     COUNTER2
+    CPI     COUNTER2, 16
+    BRNE    UPDATE_ALL_C2
+    LDI     COUNTER2, 0
+
+UPDATE_ALL_C2:
+    RCALL   UPDATE_DISPLAY2
+    RJMP    MAIN_LOOP
+
+/****************************************/
+// CONTADOR 2 - DECREMENTO
+/****************************************/
+BTN2_DEC_PRESS:
+    LDI     CONTADOR, 50
+DELAY_C2_DEC:
+    DEC     CONTADOR 
+    BRNE    DELAY_C2_DEC
+    
+    SBIS    PIND, 6
+    RJMP    CONFIRM_C2_DEC
+    RJMP    MAIN_LOOP
+
+CONFIRM_C2_DEC:
+    CPI     estado_btn2_dec, 1
+    BREQ    CONTINUE_C2_DEC
+    RJMP    MAIN_LOOP
+    
+CONTINUE_C2_DEC:
+    LDI     estado_btn2_dec, 0
+    
+    DEC     COUNTER2
+    CPI     COUNTER2, 255
+    BRNE    UPDATE_ALL_C2_DEC
+    LDI     COUNTER2, 15
+
+UPDATE_ALL_C2_DEC:
+    RCALL   UPDATE_DISPLAY2
+    RJMP    MAIN_LOOP
+
+/****************************************/
+// BOTÓN SUMA - CALCULAR Y MOSTRAR
+/****************************************/
+BTN_SUMA_PRESS:
+    LDI     CONTADOR, 50
+DELAY_SUMA:
+    DEC     CONTADOR 
+    BRNE    DELAY_SUMA
+    
+    SBIS    PIND, 7
+    RJMP    CONFIRM_SUMA
+    RJMP    MAIN_LOOP
+
+CONFIRM_SUMA:
+    RCALL   CALCULAR_SUMA
+    RJMP    MAIN_LOOP
+
+/****************************************/
+// CALCULAR SUMA (COUNTER1 + COUNTER2)
+/****************************************/
+CALCULAR_SUMA:
+    PUSH    R27
+    
+    MOV     R27, COUNTER1       ; Copiar COUNTER1
+    ADD     R27, COUNTER2       ; Sumar COUNTER2
+    ANDI    R27, 0x0F           ; Solo 4 bits (módulo 16)
+    MOV     SUMA, R27           ; Guardar resultado
+    
+    RCALL   UPDATE_SUMA         ; Mostrar en LEDs
+    
+    POP     R27
+    RET
+
+/****************************************/
+// Actualizar display CONTADOR 1 (PB0-PB3)
+/****************************************/
+UPDATE_DISPLAY1:
+    IN      TEMPORAL, PORTB
+    ANDI    TEMPORAL, 0b11110000
+    
+    MOV     ESTADO_BOTON, COUNTER1
+    ANDI    ESTADO_BOTON, 0b00001111
+    
+    OR      TEMPORAL, ESTADO_BOTON
+    OUT     PORTB, TEMPORAL
+    
+    RET
+
+/****************************************/
+// Actualizar display CONTADOR 2 (PC0-PC3)
+/****************************************/
+UPDATE_DISPLAY2:
+    IN      TEMPORAL, PORTC
+    ANDI    TEMPORAL, 0b11110000
+    
+    MOV     ESTADO_BOTON, COUNTER2
+    ANDI    ESTADO_BOTON, 0b00001111
+    
+    OR      TEMPORAL, ESTADO_BOTON
+    OUT     PORTC, TEMPORAL
+    
+    RET
+
+/****************************************/
+// Actualizar display SUMA (PD4, PB4, PB5, PC4)
+/****************************************/
+UPDATE_SUMA:
+    PUSH    R27
+    MOV     R27, SUMA
+    
+    // Bit 0 de suma → PD4
+    SBRC    R27, 0              ; Si bit 0 = 0, saltar
+    SBI     PORTD, PORTD4       ; Encender PD4
+    SBRS    R27, 0              ; Si bit 0 = 1, saltar
+    CBI     PORTD, PORTD4       ; Apagar PD4
+    
+    // Bit 1 de suma → PB4
+    SBRC    R27, 1
+    SBI     PORTB, PORTB4
+    SBRS    R27, 1
+    CBI     PORTB, PORTB4
+    
+    // Bit 2 de suma → PB5
+    SBRC    R27, 2
+    SBI     PORTB, PORTB5
+    SBRS    R27, 2
+    CBI     PORTB, PORTB5
+    
+    // Bit 3 de suma → PC4
+    SBRC    R27, 3
+    SBI     PORTC, PORTC4
+    SBRS    R27, 3
+    CBI     PORTC, PORTC4
+    
+    POP     R27
+    RET
